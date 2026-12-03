@@ -2,11 +2,23 @@ package com.creedpetitt.orchestrator.repository;
 
 import com.creedpetitt.orchestrator.model.WorkflowJob;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.NativeQuery;
 import org.springframework.stereotype.Repository;
 
 import java.util.List;
+import java.util.Optional;
 
 @Repository
 public interface WorkflowJobRepository extends JpaRepository<WorkflowJob, Long> {
     List<WorkflowJob> findByStatusIn(List<String> statuses);
+
+    @NativeQuery("""
+        SELECT *
+        FROM workflow_job
+        WHERE status = 'PENDING'
+        ORDER BY created_at, id
+        LIMIT 1
+        FOR UPDATE SKIP LOCKED
+        """)
+    Optional<WorkflowJob> findNextPendingJobForUpdate();
 }
