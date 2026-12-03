@@ -16,37 +16,33 @@ public class WorkflowJob {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column
-    private String workflowRunId;
-
-    @Column
-    private String action;
+    @Column(columnDefinition = "TEXT")
+    private String result;
 
     @Column(columnDefinition = "TEXT")
     private String payload;
 
-    @Column
-    private String status; // PENDING, PROCESSING, COMPLETED, FAILED
+    private String workflowRunId;
 
-    @Column
-    private String lockedBy; // For worker identification
+    private String action;
 
     @Column(columnDefinition = "TEXT")
-    private String result;
+    private String endpointUrl;
 
-    @Column
+    private Integer stepIndex;
+
+    private String status; // PENDING, PROCESSING, COMPLETED, FAILED
+
+    private String lockedBy; // For worker identification
+
     private String resultStatus; // SUCCESS, FAILED
 
-    @Column
     private LocalDateTime createdAt;
-    
-    @Column
+
     private LocalDateTime updatedAt;
 
-    @Column
     private int retryCount = 0;
 
-    @Column
     private int maxRetries = 3;
 
     @PrePersist
