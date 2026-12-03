@@ -1,35 +1,14 @@
 services:
-  postgres:
-    image: postgres:16-alpine
-    container_name: postgres
-    hostname: postgres
-    ports:
-      - "5433:5432"
-    environment:
-      POSTGRES_DB: wf_engine
-      POSTGRES_USER: admin
-      POSTGRES_PASSWORD: admin
-    volumes:
-      - postgres:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U admin -d wf_engine"]
-      interval: 5s
-      timeout: 5s
-      retries: 5
-
   orchestrator:
     build: ./orchestrator
-    container_name: orchestrator
-    hostname: orchestrator
     ports:
-      - "8080:8080"
+      - "${WORKFLOW_HTTP_PORT:-8080}:8080"
     environment:
-      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/wf_engine
-      SPRING_DATASOURCE_USERNAME: admin
-      SPRING_DATASOURCE_PASSWORD: admin
-    depends_on:
-      postgres:
-        condition: service_healthy
+      SPRING_DATASOURCE_URL: ${WORKFLOW_DB_URL:?Set WORKFLOW_DB_URL}
+      SPRING_DATASOURCE_USERNAME: ${WORKFLOW_DB_USER:?Set WORKFLOW_DB_USER}
+      SPRING_DATASOURCE_PASSWORD: ${WORKFLOW_DB_PASSWORD:?Set WORKFLOW_DB_PASSWORD}
 
-volumes:
-  postgres:
+networks:
+  default:
+    name: postgres_default
+    external: true
