@@ -31,33 +31,5 @@ services:
       postgres:
         condition: service_healthy
 
-  example-worker-java:
-    build: ./examples/java
-    container_name: example-worker-java
-    hostname: example-worker-java
-    profiles:
-      - java
-      - all
-
-  example-worker-python:
-    build:
-      context: .
-      dockerfile: examples/python/Dockerfile
-    container_name: example-worker-python
-    hostname: example-worker-python
-    profiles:
-      - python
-      - all
-
-  example-worker-node:
-    build:
-      context: .
-      dockerfile: examples/node/Dockerfile
-    container_name: example-worker-node
-    hostname: example-worker-node
-    profiles:
-      - node
-      - all
-
 volumes:
   postgres:
