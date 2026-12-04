@@ -3,8 +3,6 @@ package com.creedpetitt.orchestrator.service;
 import com.creedpetitt.orchestrator.dto.CreateWorkflowRequest;
 import com.creedpetitt.orchestrator.dto.TriggerWorkflowRequest;
 import com.creedpetitt.orchestrator.exception.ResourceNotFoundException;
-import com.creedpetitt.orchestrator.exception.WorkflowExecutionException;
-import com.creedpetitt.orchestrator.model.StepResult;
 import com.creedpetitt.orchestrator.model.WorkflowDefinition;
 import com.creedpetitt.orchestrator.model.WorkflowJob;
 import com.creedpetitt.orchestrator.model.WorkflowRun;
@@ -12,11 +10,15 @@ import com.creedpetitt.orchestrator.model.WorkflowStep;
 import com.creedpetitt.orchestrator.repository.WorkflowDefinitionRepository;
 import com.creedpetitt.orchestrator.repository.WorkflowJobRepository;
 import com.creedpetitt.orchestrator.repository.WorkflowRunRepository;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.HttpStatus;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
+import java.net.URI;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
@@ -29,63 +31,81 @@ public class WorkflowService {
     private final WorkflowDefinitionRepository workflowRepo;
     private final WorkflowRunRepository workflowRunRepo;
     private final WorkflowJobRepository workflowJobRepo;
+    private final ObjectMapper objectMapper;
 
     public WorkflowService(
-            WorkflowDefinitionRepository workflowRepo, 
+            WorkflowDefinitionRepository workflowRepo,
             WorkflowRunRepository workflowRunRepo,
-            WorkflowJobRepository workflowJobRepo
-    ) {
+            WorkflowJobRepository workflowJobRepo,
+            ObjectMapper objectMapper) {
         this.workflowRepo = workflowRepo;
         this.workflowRunRepo = workflowRunRepo;
         this.workflowJobRepo = workflowJobRepo;
+        this.objectMapper = objectMapper;
     }
 
     @Transactional
     public String createWorkflow(CreateWorkflowRequest req) {
-        WorkflowDefinition workflow = new WorkflowDefinition();
-        workflow.setId(req.id());
+        List<WorkflowStep> steps = req.steps();
+        if (steps == null || steps.isEmpty()) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST, "Provide at least one step");
+        }
 
-        List<WorkflowStep> steps = req.steps().stream()
-                .map(stepDto -> {
-                    WorkflowStep step = new WorkflowStep();
-                    step.setAction(stepDto.action());
-                    step.setStepIndex(stepDto.stepIndex());
-                    step.setWorkflowDefinition(workflow);
-                    return step;
-                }).toList();
+        for (WorkflowStep step : steps) {
+            if (step == null || step.action() == null || step.action().isBlank()
+                    || !isHttpUrl(step.url())) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                        "Each step needs a nonblank action and an absolute HTTP or HTTPS URL");
+            }
+        }
 
-        workflow.setSteps(steps);
-        workflowRepo.save(workflow);
+        String stepsJson = objectMapper.valueToTree(steps).toString();
+        if (workflowRepo.insertIfNew(req.id(), stepsJson) == 0) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT, "Workflow ID already exists: " + req.id());
+        }
 
-        return workflow.getId();
+        return req.id();
+    }
+
+    private boolean isHttpUrl(String url) {
+        if (url == null || url.isBlank()) {
+            return false;
+        }
+
+        try {
+            URI uri = URI.create(url);
+            return uri.getHost() != null
+                    && ("http".equalsIgnoreCase(uri.getScheme())
+                    || "https".equalsIgnoreCase(uri.getScheme()));
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
     }
 
     @Transactional
     public String triggerWorkflow(String id, TriggerWorkflowRequest req, String idempotencyKey) {
-        
-        if (idempotencyKey != null && !idempotencyKey.isEmpty()) {
-            Optional<WorkflowRun> existingRun = workflowRunRepo.findByIdempotencyKey(idempotencyKey);
-            if (existingRun.isPresent()) {
-                log.info("Idempotency hit for key: {}", idempotencyKey);
-                return existingRun.get().getRunId();
-            }
+        String key = idempotencyKey == null || idempotencyKey.isBlank()
+                ? null
+                : idempotencyKey;
+
+        WorkflowDefinition workflow = getWorkflow(id);
+        WorkflowRun run = initializeWorkflowRun(
+                UUID.randomUUID().toString(), id, req.input(), key);
+
+        int inserted = workflowRunRepo.insertIfNew(
+                run.getRunId(), run.getWorkflowId(), run.getIdempotencyKey(),
+                run.getInput(), run.getCurrentStep(), run.getStatus(), run.getStartTime());
+
+        if (inserted == 0) {
+            return workflowRunRepo.findByWorkflowIdAndIdempotencyKey(id, key)
+                    .orElseThrow(() -> new IllegalStateException("Existing workflow run not found"))
+                    .getRunId();
         }
 
-        String runId = UUID.randomUUID().toString();
-
-        WorkflowDefinition workflow = workflowRepo.findById(id)
-                .orElseThrow(() -> new ResourceNotFoundException("Workflow definition not found: " + id));
-
-        WorkflowRun run = initializeWorkflowRun(runId, id, req.input(), idempotencyKey);
-        
-        // This save will throw a DataIntegrityViolationException if another thread 
-        // with the exact same idempotencyKey saves first, preventing race conditions.
-        workflowRunRepo.save(run);
-
-        WorkflowStep firstStep = workflow.getSteps().getFirst();
-        createWorkflowJob(runId, firstStep.getAction(), req.input());
-
-        return runId;
+        createWorkflowJob(run, workflow.getSteps().getFirst(), req.input());
+        return run.getRunId();
     }
 
     public List<WorkflowDefinition> getAllWorkflows() {
@@ -114,66 +134,74 @@ public class WorkflowService {
                 .orElseThrow(() -> new ResourceNotFoundException("Workflow run not found: " + runId));
     }
 
+    public boolean validateRun(WorkflowRun run, String jobId) {
+        if (run == null) {
+            log.error("Workflow run not found in Database for job: {}", jobId);
+            return false;
+        }
+        return "RUNNING".equals(run.getStatus());
+    }
+
+    @Transactional
+    public Optional<WorkflowJob> claimPendingJob() {
+        return workflowJobRepo.findNextPendingJobForUpdate().map(job -> {
+            job.setStatus("PROCESSING");
+            return job;
+        });
+    }
+
+    @Transactional
+    public void recordJobResult(Long jobId, String result, String resultStatus) {
+        WorkflowJob job = workflowJobRepo.findById(jobId)
+                .orElseThrow(() -> new ResourceNotFoundException("Job not found: " + jobId));
+
+        if (!"PROCESSING".equals(job.getStatus())) {
+            throw new IllegalStateException("Job is not processing: " + jobId);
+        }
+
+        job.setResult(result);
+        job.setResultStatus(resultStatus);
+        job.setStatus("COMPLETED");
+    }
+
     @Scheduled(fixedDelay = 500)
     @Transactional
     public void pollForCompletedJobs() {
-        List<WorkflowJob> finishedJobs = workflowJobRepo.findByStatusIn(List.of("COMPLETED", "FAILED"));
-
-        for (WorkflowJob job : finishedJobs) {
-            boolean keepJobInDatabase = false;
-            try {
-                keepJobInDatabase = processJobResult(job);
-            } catch (Exception e) {
-                log.error("Error processing completed job {}: {}", job.getId(), e.getMessage());
-            } finally {
-                // Delete successful jobs, but keep DEAD_LETTER and retrying jobs
-                if (!keepJobInDatabase && "COMPLETED".equals(job.getStatus())) {
-                    workflowJobRepo.delete(job);
-                }
-            }
+        for (WorkflowJob job : workflowJobRepo.findByStatusIn(List.of("COMPLETED", "FAILED"))) {
+            processJobResult(job);
         }
     }
 
-    private boolean processJobResult(WorkflowJob job) {
+    private void processJobResult(WorkflowJob job) {
         WorkflowRun run = workflowRunRepo.findById(job.getWorkflowRunId())
                 .orElse(null);
                 
-        if (run == null) {
-            log.error("Workflow run not found in Database for job: {}", job.getWorkflowRunId());
-            return false;
-        }
-
-        if (!"RUNNING".equals(run.getStatus())) {
-            return false;
+        if (!validateRun(run, job.getWorkflowRunId())) {
+            return;
         }
 
         String workflowId = run.getWorkflowId();
         WorkflowDefinition workflow = workflowRepo.findById(workflowId)
                 .orElseThrow(() -> new ResourceNotFoundException("Workflow definition not found for run: " + workflowId));
 
-        recordStepResult(run, job.getAction(), job.getResult());
-
         if ("FAILED".equals(job.getResultStatus())) {
-            
             if (job.getRetryCount() < job.getMaxRetries()) {
-                // Retry Logic
+                // Retry
                 job.setRetryCount(job.getRetryCount() + 1);
                 job.setStatus("PENDING");
                 job.setResult(null);
                 job.setResultStatus(null);
                 job.setLockedBy(null);
                 workflowJobRepo.save(job);
-                log.warn("Job failed, retrying. Run: {}, Action: {}, Attempt: {}/{}", run.getRunId(), job.getAction(), job.getRetryCount(), job.getMaxRetries());
-                
-                return false;
+                log.warn("Job failed, retrying. Run: {}, Action: {}, Attempt: {}/{}",
+                        run.getRunId(), job.getAction(), job.getRetryCount(), job.getMaxRetries());
+
             } else {
-                // Dead Letter Queue Logic
+                // DLQ
                 job.setStatus("DEAD_LETTER");
                 workflowJobRepo.save(job);
                 handleWorkflowFailure(run, job.getResult());
-                return true;
             }
-            
         } else {
             int totalSteps = workflow.getSteps().size();
             if (run.getCurrentStep() >= totalSteps - 1) {
@@ -181,7 +209,9 @@ public class WorkflowService {
             } else {
                 handleNextStep(run, workflow, job.getResult());
             }
-            return false; // Safely delete successful jobs
+            job.setStatus("SUCCEEDED");
+            job.setLockedBy(null);
+            workflowJobRepo.save(job);
         }
     }
 
@@ -197,24 +227,24 @@ public class WorkflowService {
         return run;
     }
 
-    private void createWorkflowJob(String runId, String action, String payload) {
+    private void createWorkflowJob(WorkflowRun run, WorkflowStep step, String payload) {
         WorkflowJob job = new WorkflowJob();
-        job.setWorkflowRunId(runId);
-        job.setAction(action);
+        job.setWorkflowRunId(run.getRunId());
+        job.setStepIndex(run.getCurrentStep());
+        job.setAction(step.action());
+        job.setEndpointUrl(step.url());
         job.setPayload(payload);
         job.setStatus("PENDING");
         workflowJobRepo.save(job);
-        log.info("Created workflow job for action: {}", action);
+        log.info("Created workflow job for action: {}", step.action());
     }
 
-    private void recordStepResult(WorkflowRun run, String action, String result) {
-        StepResult stepResult = new StepResult();
-        stepResult.setWorkflowRun(run);
-        stepResult.setAction(action);
-        stepResult.setStepIndex(run.getCurrentStep());
-        stepResult.setResult(result);
-        stepResult.setTimestamp(LocalDateTime.now());
-        run.getStepResults().add(stepResult);
+    private void handleNextStep(WorkflowRun run, WorkflowDefinition workflow, String currentResult) {
+        run.setCurrentStep(run.getCurrentStep() + 1);
+        workflowRunRepo.save(run);
+
+        WorkflowStep step = workflow.getSteps().get(run.getCurrentStep());
+        createWorkflowJob(run, step, currentResult);
     }
 
     private void handleWorkflowFailure(WorkflowRun run, String errorResult) {
@@ -233,13 +263,5 @@ public class WorkflowService {
         
         workflowRunRepo.save(run);
         log.info("Workflow completed: {}", run.getRunId());
-    }
-
-    private void handleNextStep(WorkflowRun run, WorkflowDefinition workflow, String currentResult) {
-        run.setCurrentStep(run.getCurrentStep() + 1);
-        workflowRunRepo.save(run);
-
-        WorkflowStep nextStep = workflow.getSteps().get(run.getCurrentStep());
-        createWorkflowJob(run.getRunId(), nextStep.getAction(), currentResult);
     }
 }
