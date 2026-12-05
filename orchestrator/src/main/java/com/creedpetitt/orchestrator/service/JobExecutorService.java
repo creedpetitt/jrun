@@ -77,6 +77,7 @@ public class JobExecutorService {
             result = http.post()
                     .uri(URI.create(endpointUrl))
                     .contentType(MediaType.APPLICATION_JSON)
+                    .header("Idempotency-Key" , "jrun" + job.getWorkflowRunId() + ":" + job.getStepIndex())
                     .body(job.getPayload() == null ? "null" : job.getPayload())
                     .retrieve()
                     .onStatus(status -> !status.is2xxSuccessful(), (request, response) -> {
