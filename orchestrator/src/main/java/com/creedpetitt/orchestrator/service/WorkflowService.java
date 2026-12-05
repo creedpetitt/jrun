@@ -14,6 +14,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
@@ -45,6 +46,7 @@ public class WorkflowService {
     }
 
     @Transactional
+    @PreAuthorize("hasAnyAuthority('SCOPE_ADMIN', 'SCOPE_USER')")
     public String createWorkflow(CreateWorkflowRequest req) {
         List<WorkflowStep> steps = req.steps();
         if (steps == null || steps.isEmpty()) {
@@ -69,22 +71,8 @@ public class WorkflowService {
         return req.id();
     }
 
-    private boolean isHttpUrl(String url) {
-        if (url == null || url.isBlank()) {
-            return false;
-        }
-
-        try {
-            URI uri = URI.create(url);
-            return uri.getHost() != null
-                    && ("http".equalsIgnoreCase(uri.getScheme())
-                    || "https".equalsIgnoreCase(uri.getScheme()));
-        } catch (IllegalArgumentException e) {
-            return false;
-        }
-    }
-
     @Transactional
+    @PreAuthorize("hasAnyAuthority('SCOPE_ADMIN', 'SCOPE_USER')")
     public String triggerWorkflow(String id, TriggerWorkflowRequest req, String idempotencyKey) {
         String key = idempotencyKey == null || idempotencyKey.isBlank()
                 ? null
@@ -108,15 +96,18 @@ public class WorkflowService {
         return run.getRunId();
     }
 
+    @PreAuthorize("hasAnyAuthority('SCOPE_ADMIN', 'SCOPE_USER', 'SCOPE_VIEWER')")
     public List<WorkflowDefinition> getAllWorkflows() {
         return workflowRepo.findAll();
     }
 
+    @PreAuthorize("hasAnyAuthority('SCOPE_ADMIN', 'SCOPE_USER', 'SCOPE_VIEWER')")
     public WorkflowDefinition getWorkflow(String id) {
         return workflowRepo.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Workflow definition not found: " + id));
     }
 
+    @PreAuthorize("hasAnyAuthority('SCOPE_ADMIN', 'SCOPE_USER', 'SCOPE_VIEWER')")
     public List<WorkflowRun> getRuns(String workflowId, String status) {
         if (workflowId != null && status != null) {
             return workflowRunRepo.findByWorkflowIdAndStatus(workflowId, status);
@@ -129,6 +120,7 @@ public class WorkflowService {
         }
     }
 
+    @PreAuthorize("hasAnyAuthority('SCOPE_ADMIN', 'SCOPE_USER', 'SCOPE_VIEWER')")
     public WorkflowRun getRunStatus(String runId) {
         return workflowRunRepo.findById(runId)
                 .orElseThrow(() -> new ResourceNotFoundException("Workflow run not found: " + runId));
@@ -167,7 +159,7 @@ public class WorkflowService {
     @Scheduled(fixedDelay = 500)
     @Transactional
     public void pollForCompletedJobs() {
-        for (WorkflowJob job : workflowJobRepo.findByStatusIn(List.of("COMPLETED", "FAILED"))) {
+        for (WorkflowJob job : workflowJobRepo.findCompletedJobsForUpdate()) {
             processJobResult(job);
         }
     }
@@ -197,7 +189,6 @@ public class WorkflowService {
                         run.getRunId(), job.getAction(), job.getRetryCount(), job.getMaxRetries());
 
             } else {
-                // DLQ
                 job.setStatus("DEAD_LETTER");
                 workflowJobRepo.save(job);
                 handleWorkflowFailure(run, job.getResult());
@@ -263,5 +254,20 @@ public class WorkflowService {
         
         workflowRunRepo.save(run);
         log.info("Workflow completed: {}", run.getRunId());
+    }
+
+    private boolean isHttpUrl(String url) {
+        if (url == null || url.isBlank()) {
+            return false;
+        }
+
+        try {
+            URI uri = URI.create(url);
+            return uri.getHost() != null
+                    && ("http".equalsIgnoreCase(uri.getScheme())
+                    || "https".equalsIgnoreCase(uri.getScheme()));
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
     }
 }
