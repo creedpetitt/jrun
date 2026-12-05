@@ -20,7 +20,8 @@ public class AppUser {
     @Column(nullable = false)
     private String password; // Stored as BCrypt hash
 
+    @Enumerated(EnumType.STRING)
     @Column(nullable = false)
-    private String role; // "ROLE_ADMIN" for example
+    private Role role = Role.USER;
 
 }
