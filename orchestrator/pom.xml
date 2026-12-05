@@ -5,14 +5,14 @@
     <parent>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-starter-parent</artifactId>
-        <version>3.5.7</version>
+        <version>3.5.14</version>
         <relativePath/> <!-- lookup parent from repository -->
     </parent>
     <groupId>com.creedpetitt</groupId>
-    <artifactId>orchestrator</artifactId>
+    <artifactId>jrun</artifactId>
     <version>0.0.1-SNAPSHOT</version>
-    <name>orchestrator</name>
-    <description>orchestrator</description>
+    <name>jrun</name>
+    <description>jrun</description>
     <url/>
     <licenses>
         <license/>
