@@ -9,7 +9,14 @@ import java.time.LocalDateTime;
 @Entity
 @Getter
 @Setter
-@Table(name = "workflow_job")
+@Table(name = "workflow_job",
+        indexes = {
+                @Index(
+                        name = "idx_job_status_created",
+                        columnList = "status, created_at, id"
+                )
+        }
+)
 public class WorkflowJob {
 
     @Id
