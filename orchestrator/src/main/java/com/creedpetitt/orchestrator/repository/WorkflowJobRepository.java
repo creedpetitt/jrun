@@ -10,8 +10,6 @@ import java.util.Optional;
 
 @Repository
 public interface WorkflowJobRepository extends JpaRepository<WorkflowJob, Long> {
-    List<WorkflowJob> findByStatusIn(List<String> statuses);
-
     @NativeQuery("""
         SELECT *
         FROM workflow_job
@@ -21,4 +19,14 @@ public interface WorkflowJobRepository extends JpaRepository<WorkflowJob, Long> 
         FOR UPDATE SKIP LOCKED
         """)
     Optional<WorkflowJob> findNextPendingJobForUpdate();
+
+    @NativeQuery("""
+    SELECT *
+    FROM workflow_job
+    WHERE status IN ('COMPLETED', 'FAILED')
+    ORDER BY created_at, id
+    LIMIT 32
+    FOR UPDATE SKIP LOCKED
+    """)
+    List<WorkflowJob> findCompletedJobsForUpdate();
 }
