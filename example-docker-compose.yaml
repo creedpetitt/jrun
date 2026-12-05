@@ -7,6 +7,14 @@ services:
       SPRING_DATASOURCE_URL: ${WORKFLOW_DB_URL:?Set WORKFLOW_DB_URL}
       SPRING_DATASOURCE_USERNAME: ${WORKFLOW_DB_USER:?Set WORKFLOW_DB_USER}
       SPRING_DATASOURCE_PASSWORD: ${WORKFLOW_DB_PASSWORD:?Set WORKFLOW_DB_PASSWORD}
+      ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Set ADMIN_PASSWORD}
+      JWT_ISSUER: ${JWT_ISSUER:-jrun-jwt}
+    volumes:
+      - jrun_keys:/root/.jrun/keys
+
+volumes:
+  jrun_keys:
 
 networks:
   default:
