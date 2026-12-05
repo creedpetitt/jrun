@@ -1,7 +1,9 @@
 package com.creedpetitt.orchestrator.repository;
 
 import com.creedpetitt.orchestrator.model.WorkflowJob;
+import jakarta.transaction.Transactional;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.NativeQuery;
 import org.springframework.stereotype.Repository;
 
@@ -29,4 +31,12 @@ public interface WorkflowJobRepository extends JpaRepository<WorkflowJob, Long> 
     FOR UPDATE SKIP LOCKED
     """)
     List<WorkflowJob> findCompletedJobsForUpdate();
+
+    @Modifying
+    @NativeQuery("""
+    UPDATE workflow_job
+    SET status = 'PENDING', locked_by = NULL
+    WHERE status = 'PROCESSING'
+    """)
+    int recoverInterruptedJobs();
 }

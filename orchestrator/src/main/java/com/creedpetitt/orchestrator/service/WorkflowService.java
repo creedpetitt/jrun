@@ -12,6 +12,7 @@ import com.creedpetitt.orchestrator.repository.WorkflowJobRepository;
 import com.creedpetitt.orchestrator.repository.WorkflowRunRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.annotation.DependsOn;
 import org.springframework.http.HttpStatus;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -27,6 +28,7 @@ import java.util.UUID;
 
 @Slf4j
 @Service
+@DependsOn("jobRecoveryInitializer")
 public class WorkflowService {
 
     private final WorkflowDefinitionRepository workflowRepo;
