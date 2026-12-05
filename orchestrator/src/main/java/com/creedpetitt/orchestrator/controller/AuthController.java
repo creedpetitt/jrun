@@ -1,0 +1,28 @@
+package com.creedpetitt.orchestrator.controller;
+
+import com.creedpetitt.orchestrator.dto.LoginRequest;
+import com.creedpetitt.orchestrator.dto.TokenResponse;
+import com.creedpetitt.orchestrator.service.AuthService;
+import jakarta.validation.Valid;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@RequestMapping("/auth")
+public class AuthController {
+
+    private final AuthService authService;
+
+    public AuthController(AuthService authService) {
+        this.authService = authService;
+    }
+
+    @PostMapping("/token")
+    public ResponseEntity<TokenResponse> token(
+            @Valid @RequestBody LoginRequest req) {
+        return ResponseEntity.ok(authService.authenticate(req));
+    }
+}
