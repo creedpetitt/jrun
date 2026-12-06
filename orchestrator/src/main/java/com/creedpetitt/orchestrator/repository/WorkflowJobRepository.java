@@ -1,11 +1,12 @@
 package com.creedpetitt.orchestrator.repository;
 
 import com.creedpetitt.orchestrator.model.WorkflowJob;
-import jakarta.transaction.Transactional;
+
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.NativeQuery;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.Optional;
@@ -32,6 +33,7 @@ public interface WorkflowJobRepository extends JpaRepository<WorkflowJob, Long> 
     """)
     List<WorkflowJob> findCompletedJobsForUpdate();
 
+    @Transactional
     @Modifying
     @NativeQuery("""
     UPDATE workflow_job
